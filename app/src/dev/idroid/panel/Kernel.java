@@ -3,14 +3,17 @@
 package dev.idroid.panel;
 
 import android.content.Context;
+import android.net.LocalSocket;
+import android.net.LocalSocketAddress;
 import android.system.ErrnoException;
 import android.system.Os;
 import android.util.Log;
 
+import java.io.DataInputStream;
 import java.io.File;
 import java.io.IOException;
-import java.net.InetSocketAddress;
-import java.net.Socket;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 
 /**
  * iOS on this device: ikernel (the native library libikernel.so of this package, an
@@ -39,7 +42,7 @@ final class Kernel {
     static synchronized State boot(Context c) {
         if (!hasFirmware(c)) return State.NO_FIRMWARE;
         if (process != null && process.isAlive()) return State.RUNNING;
-        if (panelAnswers()) return State.RUNNING;
+        if (panelAnswers(c)) return State.RUNNING;
         killAll();  // what is left of a boot that no longer serves the panel
         File home = home(c);
         HomeReady.forget(c);  // the new system says again when its Home Screen is up
@@ -48,6 +51,12 @@ final class Kernel {
         cmd.add(ikernel);
         cmd.add("--root");
         cmd.add(new File(home, "root").getPath());
+        cmd.add("--panel-port");
+        cmd.add("0");
+        cmd.add("--panel-socket");
+        cmd.add(PanelLink.socketPath(c).getPath());
+        cmd.add("--audio-socket");
+        cmd.add(AudioLink.socketPath(c).getPath());
         cmd.add("--battery-socket");
         cmd.add(BatteryLink.socketPath(c).getPath());
         GuestFiles.install(c, new File(home, "root"));  // the speaker's driver, the app installer, an 8-bit framebuffer
@@ -93,10 +102,17 @@ final class Kernel {
         process = null;
     }
 
-    private static boolean panelAnswers() {
-        try (Socket s = new Socket()) {
-            s.connect(new InetSocketAddress("127.0.0.1", PanelLink.PORT), 300);
-            return true;
+    private static boolean panelAnswers(Context c) {
+        File path = PanelLink.socketPath(c);
+        if (!path.exists()) return false;
+        try (LocalSocket s = new LocalSocket()) {
+            s.connect(new LocalSocketAddress(path.getPath(), LocalSocketAddress.Namespace.FILESYSTEM));
+            if (s.getPeerCredentials().getUid() != android.os.Process.myUid()) return false;
+            s.setSoTimeout(300);
+            byte[] header = new byte[16];
+            new DataInputStream(s.getInputStream()).readFully(header);
+            int magic = ByteBuffer.wrap(header).order(ByteOrder.LITTLE_ENDIAN).getInt(0);
+            return magic == PanelLink.POWER || magic == PanelLink.FRAME;
         } catch (IOException e) {
             return false;
         }
