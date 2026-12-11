@@ -141,19 +141,21 @@ diff for correctness, security, regressions, data loss, performance, and coverag
 ### The base is the baseline
 
 The PR is measured against the base it targets and the requirement it states, not
-against XNU as a whole or an ideal implementation. iDroid is far from XNU in many
-places; a PR that closes one gap does not owe the others.
+against an ideal implementation or the whole of whatever the code stands in for
+(a kernel, a graphics API, a device, a platform's conventions). Every component
+has gaps of its own; a PR that closes one does not owe the others.
 
 Before reporting a finding, ask: **does the base's own equivalent code already
-behave this way?** Look at the sibling paths (the neighbouring syscalls, the shared
-helper the PR calls, the same pattern elsewhere in the file). If the same objection
+behave this way?** Look at the sibling paths (the neighbouring handlers of the same
+kind, the shared helper the PR calls, the same pattern elsewhere in the component).
+If the same objection
 holds against code the PR did not write, it is the base's limitation, inherited
 rather than introduced, and it is **not a finding**:
 
-- A property of a shared mechanism the PR uses as every other caller does (how
-  paths are resolved, what a helper checks or skips, what the host cannot store).
-- A check the base performs nowhere (for example a class of permission, mount or
-  flag enforcement that no existing call implements).
+- A property of a shared mechanism the PR uses as every other caller does (what
+  a common helper, layer or build step guarantees, checks or leaves out).
+- A check, guarantee or kind of handling that the base has nowhere in that
+  component.
 - Fidelity beyond the stated requirement: behaviour the PR neither claims nor
   needs for its use case, where the PR leaves things no worse than the base.
 
@@ -171,11 +173,11 @@ A PR that is stricter or more complete than its siblings is not thereby required
 to be complete. Do not treat each improvement as a new surface to audit against
 the full specification: "better than the base, not yet everything" passes.
 
-Severity follows the realistic consequence in iDroid, not the distance from XNU:
-`Blocker`/`Major` need a concrete trigger that ordinary guest software reaches, or
-a regression from the base. A difference only a deliberately hostile or racing
-caller can observe, in an area where the base enforces nothing comparable, is at
-most `Minor`.
+Severity follows the realistic consequence for iDroid's users, not the distance
+from the ideal: `Blocker`/`Major` need a concrete trigger that ordinary use
+reaches, or a regression from the base. A difference that only a deliberately
+adversarial or precisely timed sequence can observe, in an area where the base
+guarantees nothing comparable, is at most `Minor`.
 
 ### Follow-up reviews converge
 
@@ -191,11 +193,11 @@ A review that finds new objections every round never ends. On a follow-up:
   made relevant (a promise the description now makes and the code does not keep).
   Anchor it in the current merge-base diff and say what changed in the context.
 - Do not escalate by position. A defect in the lines of a fix is graded like any
-  other, by its consequence under the severity rule above: one that ordinary guest
-  software reaches, or that regresses the base, is still `Major`. What a fix does
-  not create is a duty to close the rest of its family: the next case that only a
-  hostile or racing caller reaches, or that the baseline test excludes, is a
-  suggestion or at most `Minor`, however many rounds find one.
+  other, by its consequence under the severity rule above: one that ordinary use
+  reaches, or that regresses the base, is still `Major`. What a fix does not
+  create is a duty to close the rest of its family: the next case that only an
+  adversarial or precisely timed sequence reaches, or that the baseline test
+  excludes, is a suggestion or at most `Minor`, however many rounds find one.
 - Report everything material in the first review rather than one layer per round.
 - When the remaining objections are all out of scope by the baseline test, the
   stages pass and the code review has no blocking findings: say what was left for
@@ -215,12 +217,15 @@ These illustrate the threshold, not findings to copy into unrelated reviews:
   clarification; do not invent a requirement and continue.
 - A change that commits firmware-derived data, or code copied from XNU, needs an
   approach adjustment before a line-by-line bug review.
-- A PR implements a missing syscall through the path resolver every other call
-  uses. That the resolver does not hold a file between lookup and use, or that no
-  call honours read-only mounts, is true of the base: at most one `Out of scope:`
-  suggestion, not a finding. That the new handler faults on an unreadable guest
-  pointer, or returns success without doing what the caller asked, is the PR's
-  own: a finding.
+- A PR adds a handler beside existing ones and builds on the helper they all
+  share. What that helper has never guaranteed, and what none of the existing
+  handlers checks either, is the base's: at most one `Out of scope:` suggestion.
+  That the new handler crashes on bad input, reports success without doing the
+  work, or breaks a case that worked before is the PR's own: a finding.
+- A follow-up fixes every finding as suggested. A further case of the same kind
+  that only an unusual sequence reaches is a suggestion, not a reason to hold the
+  PR for another round; a defect the fix itself introduced on an ordinary path is
+  still a finding.
 
 ## Output contract
 
