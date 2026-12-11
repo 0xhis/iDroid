@@ -13,9 +13,7 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
-#include <stddef.h>
 #include <sys/attr.h>
-#include <sys/kauth.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -285,22 +283,29 @@ int main(void) {
   times("the file after the slashes", "file", 0);
 
   // An ACL comes as a reference to a kauth_filesec, which has to be whole: here one that
-  // says there is no ACL, then the same without its magic.
+  // says there is no ACL, then the same without its magic. (The SDK does not give the
+  // structure to a program; the layout and the two values are those of XNU's
+  // bsd/sys/kauth.h: kauth_filesec, KAUTH_FILESEC_MAGIC, KAUTH_FILESEC_NOACL. The reference
+  // of one without an ACL ends before the count.)
   struct {
     struct timespec modification;
     attrreference_t ref;
-    struct kauth_filesec sec;
+    struct {
+      uint32_t magic;
+      uint8_t owner[16], group[16];
+      uint32_t entry_count, flags;
+    } sec;
   } __attribute__((packed)) acl;
   memset(&acl, 0, sizeof acl);
   acl.modification.tv_sec = 1700000970;
   acl.ref.attr_dataoffset = sizeof acl.ref;
-  acl.ref.attr_length = offsetof(struct kauth_filesec, fsec_acl);
-  acl.sec.fsec_magic = KAUTH_FILESEC_MAGIC;
-  acl.sec.fsec_acl.acl_entrycount = KAUTH_FILESEC_NOACL;
+  acl.ref.attr_length = 36;
+  acl.sec.magic = 0x012cc16d;
+  acl.sec.entry_count = 0xffffffffu;
   set_at("a time and no ACL", "file", ATTR_CMN_MODTIME | ATTR_CMN_EXTENDED_SECURITY, &acl, sizeof acl, 0);
   times("after a time and no ACL", "file", 0);
   acl.modification.tv_sec = 1700000980;
-  acl.sec.fsec_magic = 0;
+  acl.sec.magic = 0;
   set_at("a time and an ACL without its magic", "file", ATTR_CMN_MODTIME | ATTR_CMN_EXTENDED_SECURITY, &acl, sizeof acl, 0);
   times("after a time and an ACL without its magic", "file", 0);
 
