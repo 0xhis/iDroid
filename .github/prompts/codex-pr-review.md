@@ -186,9 +186,16 @@ A review that finds new objections every round never ends. On a follow-up:
   changed since the previously reviewed head, or be a `Blocker`/`Major` with a
   concrete trigger that the earlier review missed. Do not open a fresh line of
   objection on code that was already reviewed and has not changed.
-- Do not escalate. When a finding was fixed as suggested, a further hardening of
-  that same fix (the next race, the next unchecked case of the same family) is not
-  a new `Major`; if it meets the baseline test above at all, it is `Minor`.
+- In `follow_up_context` the head is the same and no line has changed: there a
+  finding may also be one that the changed description, target or review policy
+  made relevant (a promise the description now makes and the code does not keep).
+  Anchor it in the current merge-base diff and say what changed in the context.
+- Do not escalate by position. A defect in the lines of a fix is graded like any
+  other, by its consequence under the severity rule above: one that ordinary guest
+  software reaches, or that regresses the base, is still `Major`. What a fix does
+  not create is a duty to close the rest of its family: the next case that only a
+  hostile or racing caller reaches, or that the baseline test excludes, is a
+  suggestion or at most `Minor`, however many rounds find one.
 - Report everything material in the first review rather than one layer per round.
 - When the remaining objections are all out of scope by the baseline test, the
   stages pass and the code review has no blocking findings: say what was left for
