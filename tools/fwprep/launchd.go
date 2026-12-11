@@ -87,7 +87,6 @@ var launchdDisabledLabels = []string{
 	"com.apple.OTACrashCopier",
 	"com.apple.mobile.softwareupdated",
 	"com.apple.DumpBasebandCrash",
-	"com.apple.mobile.lockdown",
 	"com.apple.terminusd",
 
 	// Pure telemetry, analytics, and diagnostic uploaders.
@@ -274,6 +273,9 @@ var launchdDisabledLabels = []string{
 //	device motion HID service) and tells backboardd's orientation manager which way up the
 //	phone is held (from the device orientation one): without it the screen never turns with
 //	the phone and the Level does not move.
+//	com.apple.mobile.lockdown: lockdownd keeps the device's name (DeviceName in its
+//	data_ark.plist); Settings' About > Name sets it over /var/run/lockdown.sock, the local
+//	socket launchd makes for it, and without it a new name is not kept.
 var launchdReenabledLabels = []string{
 	"com.apple.videocodecd",
 	"com.apple.nanoregistryd",
@@ -282,6 +284,7 @@ var launchdReenabledLabels = []string{
 	"com.apple.assistantd",
 	"com.apple.chronod",
 	"com.apple.locationd",
+	"com.apple.mobile.lockdown",
 }
 
 // Poster (wallpaper) AppExtensions removed from launchd.plist's AppExtensions table. None:
