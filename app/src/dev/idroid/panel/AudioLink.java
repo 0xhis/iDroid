@@ -19,7 +19,6 @@ import java.nio.ByteOrder;
  * samples only while something plays there. Reconnects for as long as it runs.
  */
 final class AudioLink {
-    static final int PORT = PanelLink.PORT + 1;
     private static final int FORMAT = 0x55414449;  // 'IDAU'
 
     private volatile boolean running = true;
@@ -45,7 +44,7 @@ final class AudioLink {
         while (running) {
             AudioTrack track = null;
             try (Socket s = new Socket()) {
-                s.connect(new InetSocketAddress("127.0.0.1", PORT), 1000);
+                s.connect(new InetSocketAddress("127.0.0.1", Kernel.panelPort + 1), 1000);  // the port after the panel's
                 s.setTcpNoDelay(true);
                 socket = s;
                 DataInputStream in = new DataInputStream(s.getInputStream());

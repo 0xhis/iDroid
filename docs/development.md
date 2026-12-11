@@ -104,7 +104,7 @@ Options accepted by `ikernel` (via `scripts/boot.sh [options]`, `scripts/run.sh`
 
 **Panel link (port `27042`):** served by `backboardd` once it starts (roughly 20 seconds
 into a boot; connecting earlier hangs waiting for the listener). Serves multiple clients at
-once, including the Android app and `tools/panel.py`:
+once, including the Android app and `tools/panel.py`: In the app, when another program has ports `27042`/`27043` at boot, the app takes the next free pair, passes it as `--panel-port`, and keeps it in `files/panel.port` (absent for the usual port).
 
 ```sh
 adb forward tcp:27042 tcp:27042

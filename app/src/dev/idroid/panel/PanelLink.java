@@ -16,9 +16,10 @@ import java.util.concurrent.LinkedBlockingQueue;
  * state come in, touches and button changes go out. Reconnects for as long as it runs.
  */
 final class PanelLink {
+    /** The port a system serves the link on unless another program has it (Kernel.panelPort). */
     static final int PORT = 27042;
     private static final int FRAME = 0x42464449;  // 'IDFB'
-    private static final int POWER = 0x57504449;  // 'IDPW'
+    static final int POWER = 0x57504449;  // 'IDPW': also the first thing a server sends
     private static final int TOUCH = 0x43544449;  // 'IDTC'
     private static final int KEY = 0x594B4449;    // 'IDKY'
     private static final int WHEEL = 0x52434449;  // 'IDCR'
@@ -102,7 +103,7 @@ final class PanelLink {
         byte[] header = new byte[16];
         while (running) {
             try (Socket s = new Socket()) {
-                s.connect(new InetSocketAddress("127.0.0.1", PORT), 1000);
+                s.connect(new InetSocketAddress("127.0.0.1", Kernel.panelPort), 1000);
                 s.setTcpNoDelay(true);
                 synchronized (this) {  // a new server has no time for the touches yet
                     outgoing.clear();

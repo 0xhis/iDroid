@@ -21,6 +21,11 @@ import java.net.Socket;
 final class Kernel {
     private static final String TAG = "iDroid";
     private static final long PANEL_GONE_MS = 5000;  // for a killed system's panel link to close
+    /**
+     * The port of the running system's panel link; the speaker's is the one after it.
+     * PanelLink.PORT, unless another program had that pair when the system was booted (#114).
+     */
+    static volatile int panelPort = PanelLink.PORT;
     private static Process process;  // the first ikernel process (launchd), if this app process started it
 
     enum State { NO_FIRMWARE, RUNNING, FAILED }
@@ -41,9 +46,12 @@ final class Kernel {
     static synchronized State boot(Context c) {
         if (!hasFirmware(c)) return State.NO_FIRMWARE;
         if (process != null && process.isAlive()) return State.RUNNING;
+        panelPort = savedPort(c);  // of a system an earlier app process booted
         if (panelAnswers()) return State.RUNNING;
         killAll();  // what is left of a boot that no longer serves the panel
         File home = home(c);
+        panelPort = freePorts();
+        savePort(c, panelPort);
         HomeReady.forget(c);  // the new system says again when its Home Screen is up
         String ikernel = c.getApplicationInfo().nativeLibraryDir + "/libikernel.so";
         java.util.List<String> cmd = new java.util.ArrayList<>();
@@ -68,6 +76,10 @@ final class Kernel {
             // and replaced by a later one of the same name in ikernel.args.
             cmd.add("--guest-env");
             cmd.add("CA_DISABLE_ASYNCHRONOUS=1");
+        }
+        if (panelPort != PanelLink.PORT) {
+            cmd.add("--panel-port");
+            cmd.add(String.valueOf(panelPort));
         }
         cmd.addAll(lines(new File(home, "ikernel.args")));
         java.util.List<String> program = lines(new File(home, "ikernel.run"));
@@ -127,12 +139,83 @@ final class Kernel {
         process = null;
     }
 
+    /**
+     * Does a system serve the panel link? A connection alone does not say so: another
+     * program may listen on the port (a Frida server's default is 27042, #114), and taken
+     * for a running system it left the screen black with nothing booted. A panel sends its
+     * power state, 'IDPW', to a client at once (kernel/hostlink.cpp, serve_client).
+     */
     private static boolean panelAnswers() {
         try (Socket s = new Socket()) {
-            s.connect(new InetSocketAddress("127.0.0.1", PanelLink.PORT), 300);
+            s.connect(new InetSocketAddress("127.0.0.1", panelPort), 300);
+            s.setSoTimeout(1000);
+            byte[] magic = new byte[4];
+            new java.io.DataInputStream(s.getInputStream()).readFully(magic);
+            return java.nio.ByteBuffer.wrap(magic).order(java.nio.ByteOrder.LITTLE_ENDIAN).getInt()
+                    == PanelLink.POWER;
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
+    /**
+     * The port for a boot's panel link: PanelLink.PORT where it and the one after it (the
+     * speaker's) can be bound, else the first such pair after them. The system killAll just
+     * ended may hold its sockets a moment longer, so the usual pair is given a second.
+     */
+    private static int freePorts() {
+        long deadline = android.os.SystemClock.uptimeMillis() + 1000;
+        while (!canBind(PanelLink.PORT) || !canBind(PanelLink.PORT + 1)) {
+            if (android.os.SystemClock.uptimeMillis() < deadline) {
+                android.os.SystemClock.sleep(50);
+                continue;
+            }
+            for (int port = PanelLink.PORT + 2; port < PanelLink.PORT + 34; port += 2) {
+                if (canBind(port) && canBind(port + 1)) {
+                    Log.w(TAG, "another program has port " + PanelLink.PORT + ": the panel link on " + port);
+                    return port;
+                }
+            }
+            break;  // none: as before, and ikernel.log says that it cannot listen
+        }
+        return PanelLink.PORT;
+    }
+
+    private static boolean canBind(int port) {
+        try (java.net.ServerSocket s = new java.net.ServerSocket()) {
+            s.setReuseAddress(true);  // as ikernel binds it (SO_REUSEADDR)
+            s.bind(new InetSocketAddress("127.0.0.1", port));
             return true;
         } catch (IOException e) {
             return false;
+        }
+    }
+
+    /** The port the device's running system was booted with: kept for a later app process. */
+    private static File portFile(Context c) {
+        return new File(home(c), "panel.port");
+    }
+
+    private static int savedPort(Context c) {
+        java.util.List<String> saved = lines(portFile(c));
+        try {
+            int port = saved.isEmpty() ? PanelLink.PORT : Integer.parseInt(saved.get(0));
+            return port > 0 && port < 65535 ? port : PanelLink.PORT;
+        } catch (NumberFormatException e) {
+            return PanelLink.PORT;
+        }
+    }
+
+    private static void savePort(Context c, int port) {
+        File f = portFile(c);
+        if (port == PanelLink.PORT) {
+            f.delete();
+            return;
+        }
+        try (java.io.FileWriter w = new java.io.FileWriter(f)) {
+            w.write(port + "\n");
+        } catch (IOException e) {
+            Log.w(TAG, "cannot keep the panel link's port", e);
         }
     }
 
