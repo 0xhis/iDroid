@@ -94,6 +94,10 @@ an ACL before its reference: r=-1 errno=22
 after an ACL before its reference: access 1700000100.123456789 modification 1700000970.000000000
 fsetattrlist of a socket: r=-1 errno=22
 fsetattrlist of a socket, nothing to set: r=-1 errno=22
+fsetattrlist of a pipe, nothing to set: r=-1 errno=22
+fsetattrlist of a kqueue, nothing to set: r=-1 errno=22
+the owner it has, of a set-user-id file: r=0 errno=0
+the set-user-id file after the owner it has: mode 600 flags 0
 make the file immutable: r=0 errno=0
 a time of an immutable file: r=-1 errno=1
 the mode of an immutable file: r=-1 errno=1

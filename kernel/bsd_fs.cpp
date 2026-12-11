@@ -542,7 +542,7 @@ Sys do_setattrlist(int held, uint64_t alist, uint64_t buf, uint64_t size, uint64
   // Unpack: the attributes in the order of their bits, each rounded up to 4 bytes.
   uint64_t off = 0;
   bool has_times = false, has_uid = false, has_gid = false, has_mode = false, has_flags = false;
-  bool mode_given = false;
+  bool mode_given = false, owner_given = false;
   struct timespec ts[2] = {{0, UTIME_OMIT}, {0, UTIME_OMIT}};  // access, modification
   uint32_t new_uid = 0, new_gid = 0, new_mode = 0, new_flags = 0, dropped = 0;
   for (int b = 0; b < 31; ++b) {
@@ -576,8 +576,8 @@ Sys do_setattrlist(int held, uint64_t alist, uint64_t buf, uint64_t size, uint64
         has_times = true;
         dropped |= 1u << b;
         break;
-      case 0x8000: memcpy(&new_uid, p, 4); has_uid = true; break;     // ATTR_CMN_OWNERID
-      case 0x10000: memcpy(&new_gid, p, 4); has_gid = true; break;    // ATTR_CMN_GRPID
+      case 0x8000: memcpy(&new_uid, p, 4); has_uid = owner_given = true; break;     // ATTR_CMN_OWNERID
+      case 0x10000: memcpy(&new_gid, p, 4); has_gid = owner_given = true; break;    // ATTR_CMN_GRPID
       case 0x20000: memcpy(&new_mode, p, 4); has_mode = mode_given = true; break;  // ATTR_CMN_ACCESSMASK
       case 0x40000: memcpy(&new_flags, p, 4); has_flags = true; break;  // ATTR_CMN_FLAGS
       case 0x400000: {  // ATTR_CMN_EXTENDED_SECURITY
@@ -643,12 +643,13 @@ Sys do_setattrlist(int held, uint64_t alist, uint64_t buf, uint64_t size, uint64
   if (has_gid && !root && (!owner || new_gid != cr.egid)) return Sys::fail(d::EPERM_);
   // The set-id bits (vnode_authattr): only the superuser makes a file set-user-id for
   // another user, or set-group-id for a group the caller is not in; and an owner or a
-  // group that changes takes both bits away, unless the same call gives the mode.
+  // group in the request, the one the file has or another, takes both bits away, unless
+  // the same call gives the mode.
   if (has_mode && !root &&
       (((new_mode & S_ISUID) && (has_uid ? new_uid : st.st_uid) != cr.euid) ||
        ((new_mode & S_ISGID) && (has_gid ? new_gid : st.st_gid) != cr.egid)))
     return Sys::fail(d::EPERM_);
-  if ((has_uid || has_gid) && !mode_given && (st.st_mode & (S_ISUID | S_ISGID)) && !is_link) {
+  if (owner_given && !mode_given && (st.st_mode & (S_ISUID | S_ISGID)) && !is_link) {
     new_mode = st.st_mode & 07777u & ~static_cast<uint32_t>(S_ISUID | S_ISGID);
     has_mode = true;
   }
@@ -995,9 +996,11 @@ bool fs_call(Ctx& c, int n, const uint64_t* a, Sys* out) {
         // The file as it is now, whatever becomes of the number meanwhile.
         int held = fd < 0 ? -1 : fcntl(fd, F_DUPFD_CLOEXEC, 0);
         if (held < 0) { *out = Sys::fail(d::EBADF_); return true; }
-        // Of a file, not of a socket: XNU refuses what is no vnode before it reads the list.
-        struct stat hs;
-        if (fstat(held, &hs) == 0 && S_ISSOCK(hs.st_mode)) *out = Sys::fail(d::EINVAL_);
+        // Of a file: XNU refuses what is no vnode (a socket, a pipe, a kqueue) before it reads
+        // the list. Those have no path on the host either: /proc names them "kind:[...]".
+        char link[32], target[8];
+        snprintf(link, sizeof link, "/proc/self/fd/%d", held);
+        if (readlink(link, target, sizeof target) > 0 && target[0] != '/') *out = Sys::fail(d::EINVAL_);
         else *out = do_setattrlist(held, a[1], a[2], a[3], a[4]);
         close(held);
         return true;

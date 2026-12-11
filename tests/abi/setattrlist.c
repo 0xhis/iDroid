@@ -14,6 +14,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/attr.h>
+#include <sys/event.h>
 #include <sys/mman.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
@@ -350,8 +351,27 @@ int main(void) {
   errno = 0;
   r = fsetattrlist(sock, &al, NULL, 0, 0);
   REC("fsetattrlist of a socket, nothing to set", "r=%d errno=%d", r, r ? errno : 0);
+  int ends[2] = {-1, -1};
+  if (pipe(ends) != 0) return 1;
+  errno = 0;
+  r = fsetattrlist(ends[0], &al, NULL, 0, 0);
+  REC("fsetattrlist of a pipe, nothing to set", "r=%d errno=%d", r, r ? errno : 0);
+  int queue = kqueue();
+  errno = 0;
+  r = fsetattrlist(queue, &al, NULL, 0, 0);
+  REC("fsetattrlist of a kqueue, nothing to set", "r=%d errno=%d", r, r ? errno : 0);
   al.commonattr = ATTR_CMN_MODTIME;
   close(sock);
+  close(ends[0]);
+  close(ends[1]);
+  close(queue);
+
+  // The owner a file has, given again, takes its set-user-id bit as a new one would.
+  fchmod(fd, 04600);
+  word = st.st_uid;
+  set_at("the owner it has, of a set-user-id file", "file", ATTR_CMN_OWNERID, &word, 4, 0);
+  mode_flags("the set-user-id file after the owner it has");
+  fchmod(fd, 0600);
 
   // A file its owner has made immutable: nothing of it is set, except with the flag.
   errno = 0;
