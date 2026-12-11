@@ -15,6 +15,7 @@
 #include <string.h>
 #include <sys/attr.h>
 #include <sys/mman.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -318,6 +319,54 @@ int main(void) {
   link_time("the link after its descriptor");
   times("the file after the link's descriptor", "file", 0);
   close(link_fd);
+
+  // An ACL's reference that points back: at a kauth_filesec which is whole, laid over the
+  // modification time and the Finder info before the reference.
+  struct {
+    uint32_t magic;
+    uint8_t ids[32];
+    uint32_t entry_count;
+    uint8_t rest[8];
+    attrreference_t ref;
+  } __attribute__((packed)) back;
+  memset(&back, 0, sizeof back);
+  back.magic = 0x012cc16d;
+  back.entry_count = 0xffffffffu;
+  back.ref.attr_dataoffset = -48;
+  back.ref.attr_length = 36;
+  set_at("an ACL before its reference", "file", ATTR_CMN_MODTIME | ATTR_CMN_FNDRINFO | ATTR_CMN_EXTENDED_SECURITY, &back,
+         sizeof back, 0);
+  times("after an ACL before its reference", "file", 0);
+
+  // A descriptor that is no file's.
+  int sock = socket(AF_UNIX, SOCK_STREAM, 0);
+  errno = 0;
+  r = fsetattrlist(sock, &al, &one, sizeof one, 0);
+  REC("fsetattrlist of a socket", "r=%d errno=%d", r, r ? errno : 0);
+  al.commonattr = 0;
+  errno = 0;
+  r = fsetattrlist(sock, &al, NULL, 0, 0);
+  REC("fsetattrlist of a socket, nothing to set", "r=%d errno=%d", r, r ? errno : 0);
+  al.commonattr = ATTR_CMN_MODTIME;
+  close(sock);
+
+  // A file its owner has made immutable: nothing of it is set, except with the flag.
+  errno = 0;
+  r = fchflags(fd, UF_IMMUTABLE);
+  REC("make the file immutable", "r=%d errno=%d", r, r ? errno : 0);
+  one.tv_sec = 1700000995;
+  set_at("a time of an immutable file", "file", ATTR_CMN_MODTIME, &one, sizeof one, 0);
+  word = 0640;
+  set_at("the mode of an immutable file", "file", ATTR_CMN_ACCESSMASK, &word, 4, 0);
+  times("the immutable file after those", "file", 0);
+  struct {
+    struct timespec modification;
+    uint32_t flags;
+  } __attribute__((packed)) mutable_again = {{1700000996, 0}, 0};
+  set_at("a time and no flags, of an immutable file", "file", ATTR_CMN_MODTIME | ATTR_CMN_FLAGS, &mutable_again,
+         sizeof mutable_again, 0);
+  fchflags(fd, 0);
+  times("the file after a time and no flags", "file", 0);
 
   // The lookup's options.
   one.tv_sec = 1700001100;

@@ -589,8 +589,9 @@ Sys do_setattrlist(int held, uint64_t alist, uint64_t buf, uint64_t size, uint64
         uint32_t ref_len, magic, count;
         memcpy(&ref_off, p, 4);
         memcpy(&ref_len, p + 4, 4);
+        // The data is after its reference: an offset back is refused, wherever it leads.
         int64_t start = static_cast<int64_t>(p - data) + ref_off;
-        if (start < 0 || start + 44 > static_cast<int64_t>(size)) return Sys::fail(d::EINVAL_);
+        if (ref_off < 0 || start + 44 > static_cast<int64_t>(size)) return Sys::fail(d::EINVAL_);
         memcpy(&magic, data + start, 4);
         memcpy(&count, data + start + 36, 4);
         const bool no_acl = count == 0xffffffffu;
@@ -628,8 +629,8 @@ Sys do_setattrlist(int held, uint64_t alist, uint64_t buf, uint64_t size, uint64
   if (has_mode && new_mode == (st.st_mode & 07777u)) has_mode = false;
   if (has_mode && !owner) return Sys::fail(d::EACCES_);  // not EPERM: tests/abi/setattrlist.c
   if (is_link) has_flags = false;
+  const uint32_t old_flags = is_link ? 0 : d::get_guest_flags(host_path, fd, follow);
   if (has_flags) {
-    uint32_t old_flags = d::get_guest_flags(host_path, fd, follow);
     if (new_flags == old_flags) has_flags = false;
     // The upper half (SF_*) is the superuser's.
     else if (!owner || (!root && ((new_flags ^ old_flags) & 0xffff0000u))) return Sys::fail(d::EPERM_);
@@ -650,6 +651,13 @@ Sys do_setattrlist(int held, uint64_t alist, uint64_t buf, uint64_t size, uint64
     new_mode = st.st_mode & 07777u & ~static_cast<uint32_t>(S_ISUID | S_ISGID);
     has_mode = true;
   }
+  // A file that is immutable or append-only (UF_IMMUTABLE, UF_APPEND, SF_IMMUTABLE,
+  // SF_APPEND) has nothing else changed, the superuser's or not, except by the call that
+  // changes one of those flags. The host knows nothing of them: they are checked here.
+  constexpr uint32_t kNoChange = 0x2u | 0x4u | 0x20000u | 0x40000u;
+  if ((old_flags & kNoChange) && !(has_flags && ((new_flags ^ old_flags) & kNoChange)) &&
+      (has_times || has_mode || has_uid || has_gid || has_flags))
+    return Sys::fail(d::EPERM_);
 
   if ((has_uid || has_gid) && !is_link) {
     if (int e = d::set_owner(host_path, fd, has_uid ? new_uid : st.st_uid, has_gid ? new_gid : st.st_gid, follow))
@@ -986,7 +994,10 @@ bool fs_call(Ctx& c, int n, const uint64_t* a, Sys* out) {
         // The file as it is now, whatever becomes of the number meanwhile.
         int held = fd < 0 ? -1 : fcntl(fd, F_DUPFD_CLOEXEC, 0);
         if (held < 0) { *out = Sys::fail(d::EBADF_); return true; }
-        *out = do_setattrlist(held, a[1], a[2], a[3], a[4]);
+        // Of a file, not of a socket: XNU refuses what is no vnode before it reads the list.
+        struct stat hs;
+        if (fstat(held, &hs) == 0 && S_ISSOCK(hs.st_mode)) *out = Sys::fail(d::EINVAL_);
+        else *out = do_setattrlist(held, a[1], a[2], a[3], a[4]);
         close(held);
         return true;
       }

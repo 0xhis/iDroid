@@ -88,14 +88,24 @@ after a time and an ACL without its magic: access 1700000100.123456789 modificat
 fsetattrlist of a link's descriptor: r=0 errno=0
 the link after its descriptor: modification 1700000990.000000005
 the file after the link's descriptor: access 1700000100.123456789 modification 1700000970.000000000
+an ACL before its reference: r=-1 errno=22
+after an ACL before its reference: access 1700000100.123456789 modification 1700000970.000000000
+fsetattrlist of a socket: r=-1 errno=22
+fsetattrlist of a socket, nothing to set: r=-1 errno=22
+make the file immutable: r=0 errno=0
+a time of an immutable file: r=-1 errno=1
+the mode of an immutable file: r=-1 errno=1
+the immutable file after those: access 1700000100.123456789 modification 1700000970.000000000
+a time and no flags, of an immutable file: r=0 errno=0
+the file after a time and no flags: access 1700000100.123456789 modification 1700000996.000000000
 the link itself: r=0 errno=0
 the link after its own time: modification 1700001100.000000005
-the file after the link's own time: access 1700000100.123456789 modification 1700000970.000000000
+the file after the link's own time: access 1700000100.123456789 modification 1700000996.000000000
 no link anywhere, and none: r=0 errno=0
 no link anywhere, a link on the way: r=-1 errno=62
 no link anywhere, a link at the end: r=0 errno=0
 the link after no link anywhere: modification 1700001200.000000005
-the file after no link anywhere: access 1700000100.123456789 modification 1700000970.000000000
+the file after no link anywhere: access 1700000100.123456789 modification 1700000996.000000000
 beneath, and below: r=0 errno=0
 beneath, up and down inside: r=0 errno=0
 beneath, through a link inside: r=0 errno=0
