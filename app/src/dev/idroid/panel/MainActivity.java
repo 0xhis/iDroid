@@ -264,9 +264,17 @@ public final class MainActivity extends Activity {
     protected void onStart() {
         super.onStart();
         final android.content.Context app = getApplicationContext();
+        final PanelLink startLink = link;
+        final AudioLink startSound = new AudioLink();
+        sound = startSound;
         new Thread(() -> {  // (it looks for a running system over the network first)
             boolean first = Setup.firstBoot(app);  // before the boot: it makes what tells
             Kernel.State state = Kernel.boot(app);
+            int port = Kernel.panelPort;
+            if (state != Kernel.State.FAILED && port > 0) {
+                startLink.start(port);
+                startSound.start(port + 1);
+            }
             if (homeReady != null) homeReady.start();  // after the boot: a new one has removed what the last said
             if (state == Kernel.State.FAILED)
                 panel.setStatus(Device.current(app).words(app.getString(R.string.status_failed)).toString(),
@@ -279,9 +287,6 @@ public final class MainActivity extends Activity {
                 panel.clearFailure();  // a new system: the failure the last boot ended with is not its own
             if (state == Kernel.State.RUNNING && Kernel.started()) watchBoot(app);
         }, "boot").start();
-        link.start();
-        sound = new AudioLink();
-        sound.start();
         try { camera = new CameraLink(this); }
         catch (java.io.IOException e) { android.util.Log.w("iDroidCamera", "Cannot serve camera", e); }
         volume = new VolumeLink(new java.io.File(getFilesDir(), "volume.sock").getPath(), this::onGuestVolume);
@@ -376,7 +381,7 @@ public final class MainActivity extends Activity {
         volumeHandler.removeCallbacks(volumePoll);
         audio.unregisterAudioDeviceCallback(deviceCallback);
         if (volume != null) volume.stop();
-        sound.stop();
+        if (sound != null) sound.stop();
         link.stop();
         if (homeReady != null) homeReady.stop();
         link = new PanelLink(panel, this);
