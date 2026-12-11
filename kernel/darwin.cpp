@@ -192,19 +192,22 @@ uint32_t default_owner(const char* host_path, int fd) {
   return m && (m[19] == 0 || m[19] == '/') ? 501 : 0;
 }
 
-void set_owner(const char* host_path, int fd, uint32_t uid, uint32_t gid, bool follow, bool is_new) {
+int set_owner(const char* host_path, int fd, uint32_t uid, uint32_t gid, bool follow, bool is_new) {
   uint32_t v[2] = {uid, gid};
   uint32_t def = default_owner(host_path, fd);
+  int r;
   if (uid == def && gid == def) {
-    if (is_new) return;
-    if (fd >= 0) fremovexattr(fd, kOwnerAttr);
-    else if (follow) removexattr(host_path, kOwnerAttr);
-    else lremovexattr(host_path, kOwnerAttr);
-    return;
+    if (is_new) return 0;
+    r = fd >= 0 ? fremovexattr(fd, kOwnerAttr)
+                : (follow ? removexattr(host_path, kOwnerAttr) : lremovexattr(host_path, kOwnerAttr));
+    if (r != 0 && errno == ENODATA) return 0;  // none was recorded: it is the default already
+  } else {
+    r = fd >= 0 ? fsetxattr(fd, kOwnerAttr, v, 8, 0)
+                : (follow ? setxattr(host_path, kOwnerAttr, v, 8, 0) : lsetxattr(host_path, kOwnerAttr, v, 8, 0));
   }
-  if (fd >= 0) fsetxattr(fd, kOwnerAttr, v, 8, 0);
-  else if (follow) setxattr(host_path, kOwnerAttr, v, 8, 0);
-  else lsetxattr(host_path, kOwnerAttr, v, 8, 0);
+  // A file system without extended attributes keeps no owner, as it keeps no flags.
+  if (r != 0 && errno != ENOTSUP && errno != EOPNOTSUPP) return err(errno);
+  return 0;
 }
 
 void apply_guest_mode(struct ::stat& st, const char* host_path, int fd, bool follow,
