@@ -286,8 +286,8 @@ int main(void) {
   // An ACL comes as a reference to a kauth_filesec, which has to be whole: here one that
   // says there is no ACL, then the same without its magic. (The SDK does not give the
   // structure to a program; the layout and the two values are those of XNU's
-  // bsd/sys/kauth.h: kauth_filesec, KAUTH_FILESEC_MAGIC, KAUTH_FILESEC_NOACL. The reference
-  // of one without an ACL ends before the count.)
+  // bsd/sys/kauth.h: kauth_filesec, KAUTH_FILESEC_MAGIC, KAUTH_FILESEC_NOACL.) A reference
+  // that ends before the count, with no ACL after it, is asked first.
   struct {
     struct timespec modification;
     attrreference_t ref;
@@ -303,6 +303,9 @@ int main(void) {
   acl.ref.attr_length = 36;
   acl.sec.magic = 0x012cc16d;
   acl.sec.entry_count = 0xffffffffu;
+  set_at("a time and no ACL, up to the count", "file", ATTR_CMN_MODTIME | ATTR_CMN_EXTENDED_SECURITY, &acl, sizeof acl, 0);
+  times("after a time and no ACL, up to the count", "file", 0);
+  acl.ref.attr_length = sizeof acl.sec;
   set_at("a time and no ACL", "file", ATTR_CMN_MODTIME | ATTR_CMN_EXTENDED_SECURITY, &acl, sizeof acl, 0);
   times("after a time and no ACL", "file", 0);
   acl.modification.tv_sec = 1700000980;
@@ -333,7 +336,7 @@ int main(void) {
   back.magic = 0x012cc16d;
   back.entry_count = 0xffffffffu;
   back.ref.attr_dataoffset = -48;
-  back.ref.attr_length = 36;
+  back.ref.attr_length = 44;
   set_at("an ACL before its reference", "file", ATTR_CMN_MODTIME | ATTR_CMN_FNDRINFO | ATTR_CMN_EXTENDED_SECURITY, &back,
          sizeof back, 0);
   times("after an ACL before its reference", "file", 0);

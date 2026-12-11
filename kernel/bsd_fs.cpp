@@ -583,7 +583,8 @@ Sys do_setattrlist(int held, uint64_t alist, uint64_t buf, uint64_t size, uint64
       case 0x400000: {  // ATTR_CMN_EXTENDED_SECURITY
         // A reference to a kauth_filesec (sys/kauth.h: a magic, the owner's and the group's
         // 16-byte ids, then the ACL: a count, flags, entries of 24 bytes; a count of -1 is
-        // no ACL, and the reference then ends before the count). XNU takes none that is not
+        // no ACL, and no entries: the reference's length is that of the whole, a length up
+        // to the count is refused, tests/abi/setattrlist.c). XNU takes none that is not
         // whole, and neither does this, though the ACL itself is not kept.
         int32_t ref_off;
         uint32_t ref_len, magic, count;
@@ -595,7 +596,7 @@ Sys do_setattrlist(int held, uint64_t alist, uint64_t buf, uint64_t size, uint64
         memcpy(&magic, data + start, 4);
         memcpy(&count, data + start + 36, 4);
         const bool no_acl = count == 0xffffffffu;
-        uint64_t whole = no_acl ? 36 : 44 + static_cast<uint64_t>(count) * 24;
+        uint64_t whole = 44 + (no_acl ? 0 : static_cast<uint64_t>(count) * 24);
         if (magic != 0x012cc16du || (!no_acl && count > 128) || whole != ref_len ||
             static_cast<uint64_t>(start) + whole > size)
           return Sys::fail(d::EINVAL_);
