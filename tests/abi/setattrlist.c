@@ -342,7 +342,7 @@ int main(void) {
   times("after an ACL before its reference", "file", 0);
 
   // A descriptor that is no file's.
-  int sock = socket(AF_UNIX, SOCK_STREAM, 0);
+  int sock = socket(AF_INET, SOCK_DGRAM, 0);
   errno = 0;
   r = fsetattrlist(sock, &al, &one, sizeof one, 0);
   REC("fsetattrlist of a socket", "r=%d errno=%d", r, r ? errno : 0);
