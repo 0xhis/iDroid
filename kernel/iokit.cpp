@@ -1768,7 +1768,7 @@ void input_from_host(const hostlink::Input& in) {
     touch_from_host(*d, in.a, in.b, in.x, in.y, in.time_ns);
   } else if (in.kind == hostlink::Input::kKey && in.a == (kUsagePageTelephony << 16 | kUsageRinger)) {
     g_ringer_on = in.b != 0;
-    if (HidService* d = hid_service_for(kUsagePageTelephony, kUsageTelephonyPhone)) key_from_host(*d, kUsagePageTelephony, kUsageRinger, g_ringer_on);
+    if (HidService* d = hid_service_for(kUsagePageTelephony, kUsageTelephonyPhone)) enqueue_key(*d, kUsagePageTelephony, kUsageRinger, g_ringer_on);
   } else if (in.kind == hostlink::Input::kKey) {
     if (HidService* d = hid_service_for(kUsagePageConsumer, kUsageConsumerControl)) enqueue_key(*d, in.a >> 16, in.a & 0xffff, in.b != 0);
   } else if (in.kind == hostlink::Input::kWheel) {
