@@ -219,6 +219,14 @@ int main(void) {
   odd.tv_nsec = 0x3fffffff;
   set_at("0x3fffffff nanoseconds", "file", ATTR_CMN_MODTIME, &odd, sizeof odd, 0);
   times("after 0x3fffffff nanoseconds", "file", 0);
+  // Seconds a carry would take out of range: only whether the call is refused (what a
+  // file system makes of such a time is its own).
+  odd.tv_sec = INT64_MAX;
+  odd.tv_nsec = 1000000000;
+  set_at("the last second and a second of nanoseconds", "file", ATTR_CMN_MODTIME, &odd, sizeof odd, 0);
+  odd.tv_sec = INT64_MIN;
+  odd.tv_nsec = -1;
+  set_at("the first second and nanoseconds below zero", "file", ATTR_CMN_MODTIME, &odd, sizeof odd, 0);
 
   // Who may set what: the owner of a file, who is not the superuser.
   utimensat(g_dir, "file", two, 0);
@@ -249,6 +257,19 @@ int main(void) {
   word = UF_HIDDEN;
   set_at("the flags of another's file", "/private/var", ATTR_CMN_FLAGS, &word, 4, 0);
   g_dir = saved;
+
+  // A relative path from a descriptor that is no directory's.
+  errno = 0;
+  r = setattrlistat(fd, "../file", &al, &one, sizeof one, 0);
+  REC("a path from a file's descriptor", "r=%d errno=%d", r, r ? errno : 0);
+  errno = 0;
+  r = setattrlistat(closed, "file", &al, &one, sizeof one, 0);
+  REC("a path from a closed descriptor", "r=%d errno=%d", r, r ? errno : 0);
+  snprintf(long_name, sizeof long_name, "%s/file", dir);
+  errno = 0;
+  r = setattrlistat(fd, long_name, &al, &one, sizeof one, 0);
+  REC("a path from the root, with a file's descriptor", "r=%d errno=%d", r, r ? errno : 0);
+  times("the file after those", "file", 0);
 
   // The lookup's options.
   one.tv_sec = 1700001100;

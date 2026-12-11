@@ -59,6 +59,8 @@ nanoseconds below zero: r=0 errno=0
 after nanoseconds below zero: access 1700000100.123456789 modification 1700000999.999999999
 0x3fffffff nanoseconds: r=0 errno=0
 after 0x3fffffff nanoseconds: access 1700000100.123456789 modification 1700001001.073741823
+the last second and a second of nanoseconds: r=0 errno=0
+the first second and nanoseconds below zero: r=0 errno=0
 the owner it has: r=0 errno=0
 the group it has: r=0 errno=0
 another owner: r=-1 errno=1
@@ -70,14 +72,18 @@ a flag of the superuser's: r=-1 errno=1
 times of another's file: r=-1 errno=13
 the mode of another's file: r=-1 errno=13
 the flags of another's file: r=-1 errno=1
+a path from a file's descriptor: r=-1 errno=20
+a path from a closed descriptor: r=-1 errno=9
+a path from the root, with a file's descriptor: r=0 errno=0
+the file after those: access 1700000100.123456789 modification 1700000900.000000005
 the link itself: r=0 errno=0
 the link after its own time: modification 1700001100.000000005
-the file after the link's own time: access 1700000100.123456789 modification 1700000200.987654321
+the file after the link's own time: access 1700000100.123456789 modification 1700000900.000000005
 no link anywhere, and none: r=0 errno=0
 no link anywhere, a link on the way: r=-1 errno=62
 no link anywhere, a link at the end: r=0 errno=0
 the link after no link anywhere: modification 1700001200.000000005
-the file after no link anywhere: access 1700000100.123456789 modification 1700000200.987654321
+the file after no link anywhere: access 1700000100.123456789 modification 1700000900.000000005
 beneath, and below: r=0 errno=0
 beneath, up and down inside: r=0 errno=0
 beneath, through a link inside: r=0 errno=0

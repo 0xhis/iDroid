@@ -180,10 +180,12 @@ uint32_t get_guest_flags(const char* host_path, int fd, bool follow) {
 // Without a recorded owner: the mobile user's home is mobile's (501), the rest root's.
 uint32_t default_owner(const char* host_path, int fd) {
   char buf[4096];
-  if (!host_path) {
+  // A descriptor, or a file named through one (/proc/self/fd/N): where it is says whose.
+  const bool through_fd = host_path && strncmp(host_path, "/proc/self/fd/", 14) == 0;
+  if (!host_path || through_fd) {
     char link[64];
-    snprintf(link, sizeof link, "/proc/self/fd/%d", fd);
-    ssize_t n = readlink(link, buf, sizeof buf - 1);
+    if (!through_fd) snprintf(link, sizeof link, "/proc/self/fd/%d", fd);
+    ssize_t n = readlink(through_fd ? host_path : link, buf, sizeof buf - 1);
     if (n <= 0) return 0;
     buf[n] = 0;
     host_path = buf;

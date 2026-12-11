@@ -507,17 +507,25 @@ bool guest_may_write(const struct stat& st, const proc::Cred& cr) {
 // the file is found first, then the list is validated and the buffer unpacked, the caller
 // is authorized for all of it (vnode_authattr's rules), and only then is anything changed.
 //
+// A file named by a path comes as `held`, a descriptor of the file itself (O_PATH) taken
+// once by the caller: it is read, authorized and changed through /proc/self/fd/N, so that
+// a name which is given to another file meanwhile cannot have that one changed with the
+// permission of this one. (A descriptor of a link is the link: nothing here follows.)
+//
 // Kept: the owner, the group, the mode, the flags, the access and the modification time.
 // The other attributes that can be set (creation, change and backup time, Finder info, an
 // ACL, the protection class, ...) have no place on the host: they are validated, unpacked
 // and dropped, which is what XNU's vnode_setattr does on a file system that has none.
-Sys do_setattrlist(const char* host_path, uint64_t alist, uint64_t buf, uint64_t size, uint64_t options,
-                   int fd = -1) {
-  if (fd >= 0) host_path = nullptr;
-  const bool follow = !(options & kFsoptNoFollow);
+Sys do_setattrlist(int fd, int held, uint64_t alist, uint64_t buf, uint64_t size, uint64_t options) {
+  char proc_path[32];
+  const char* host_path = nullptr;
+  if (fd < 0) {
+    snprintf(proc_path, sizeof proc_path, "/proc/self/fd/%d", held);
+    host_path = proc_path;
+  }
+  const bool follow = true;  // of host_path, which is the file itself
   struct stat st;
-  int r = fd >= 0 ? fstat(fd, &st) : follow ? stat(host_path, &st) : lstat(host_path, &st);
-  if (r != 0) return Sys::fail(d::err(errno));
+  if (fstat(fd >= 0 ? fd : held, &st) != 0) return Sys::fail(d::err(errno));
 
   uint32_t al[6];  // bitmapcount|reserved, common, vol, dir, file, fork
   if (!copy_in(al, alist, sizeof al)) return Sys::fail(d::EFAULT_);
@@ -548,9 +556,11 @@ Sys do_setattrlist(const char* host_path, uint64_t alist, uint64_t buf, uint64_t
       // meaning of its own (UTIME_NOW, UTIME_OMIT), so they are carried here.
       int64_t v[2];
       memcpy(v, p, 16);
-      int64_t carry = v[1] / 1000000000, nsec = v[1] % 1000000000;
+      int64_t carry = v[1] / 1000000000, nsec = v[1] % 1000000000, sec;
       if (nsec < 0) { nsec += 1000000000; --carry; }
-      out = {static_cast<time_t>(v[0] + carry), static_cast<long>(nsec)};
+      // Seconds the carry would take out of range stay where they are.
+      if (__builtin_add_overflow(v[0], carry, &sec)) { sec = v[0]; nsec = carry > 0 ? 999999999 : 0; }
+      out = {static_cast<time_t>(sec), static_cast<long>(nsec)};
     };
     switch (1u << b) {
       case 0x400:  // ATTR_CMN_MODTIME
@@ -580,8 +590,9 @@ Sys do_setattrlist(const char* host_path, uint64_t alist, uint64_t buf, uint64_t
   if (file & kFileSet) return Sys::fail(d::EINVAL_);  // ATTR_FILE_DEVTYPE: XNU refuses it as well
   if (dropped) ILOG(kMissing, "setattrlist: common attributes %#x are not kept", dropped);
 
-  // Authorize, against the file as it is. A symbolic link's owner cannot be recorded on the
-  // host (darwin.h set_owner), so a link counts as the caller's.
+  // Authorize, against the file as it is. A symbolic link's owner and flags cannot be
+  // recorded on the host (darwin.h set_owner), so a link counts as the caller's and keeps
+  // neither.
   const proc::Cred& cr = proc::cred();
   d::apply_guest_mode(st, host_path, fd, follow);
   const bool is_link = S_ISLNK(st.st_mode);
@@ -594,6 +605,7 @@ Sys do_setattrlist(const char* host_path, uint64_t alist, uint64_t buf, uint64_t
   new_mode &= 07777u;
   if (has_mode && new_mode == (st.st_mode & 07777u)) has_mode = false;
   if (has_mode && !owner) return Sys::fail(d::EACCES_);  // not EPERM: tests/abi/setattrlist.c
+  if (is_link) has_flags = false;
   if (has_flags) {
     uint32_t old_flags = d::get_guest_flags(host_path, fd, follow);
     if (new_flags == old_flags) has_flags = false;
@@ -617,8 +629,7 @@ Sys do_setattrlist(const char* host_path, uint64_t alist, uint64_t buf, uint64_t
     if (int e = d::set_guest_flags(host_path, fd, new_flags, follow)) return Sys::fail(e);
   }
   if (ts[0].tv_nsec != UTIME_OMIT || ts[1].tv_nsec != UTIME_OMIT) {
-    r = fd >= 0 ? futimens(fd, ts) : utimensat(AT_FDCWD, host_path, ts, follow ? 0 : AT_SYMLINK_NOFOLLOW);
-    if (r != 0) return Sys::fail(d::err(errno));
+    if ((fd >= 0 ? futimens(fd, ts) : utimensat(AT_FDCWD, host_path, ts, 0)) != 0) return Sys::fail(d::err(errno));
   }
   return Sys::ok();
 }
@@ -939,7 +950,7 @@ bool fs_call(Ctx& c, int n, const uint64_t* a, Sys* out) {
     case B_setattrlist: case B_setattrlistat: case B_fsetattrlist: {
       if (n == B_fsetattrlist) {
         int fd = static_cast<int>(a[0]);
-        *out = fd < 0 ? Sys::fail(d::EBADF_) : do_setattrlist(nullptr, a[1], a[2], a[3], a[4], fd);
+        *out = fd < 0 ? Sys::fail(d::EBADF_) : do_setattrlist(fd, -1, a[1], a[2], a[3], a[4]);
         return true;
       }
       bool isat = n == B_setattrlistat;
@@ -952,11 +963,21 @@ bool fs_call(Ctx& c, int n, const uint64_t* a, Sys* out) {
         return true;
       }
       char name[kDarwinPathMax];
-      if ((e = copy_in_path(a[isat ? 1 : 0], name)) || (e = at_path(dirfd, name, !(opts & kFsoptNoFollow), hp))) {
-        *out = Sys::fail(e);
-        return true;
+      const bool follow = !(opts & kFsoptNoFollow);
+      if ((e = copy_in_path(a[isat ? 1 : 0], name))) { *out = Sys::fail(e); return true; }
+      // A relative path starts from a directory: a descriptor of anything else is ENOTDIR,
+      // before ".." could make a sibling's name of the file's own.
+      if (name[0] != '/' && static_cast<int32_t>(dirfd) != d::AT_FDCWD_) {
+        struct stat ds;
+        if (fstat(static_cast<int>(dirfd), &ds) != 0) { *out = Sys::fail(d::EBADF_); return true; }
+        if (!S_ISDIR(ds.st_mode)) { *out = Sys::fail(d::ENOTDIR_); return true; }
       }
-      *out = do_setattrlist(hp, a[isat ? 2 : 1], a[isat ? 3 : 2], a[isat ? 4 : 3], opts);
+      if ((e = at_path(dirfd, name, follow, hp))) { *out = Sys::fail(e); return true; }
+      // The file itself, held from here to the last change (do_setattrlist).
+      int held = open(hp, O_PATH | O_CLOEXEC | (follow ? 0 : O_NOFOLLOW));
+      if (held < 0) { *out = Sys::fail(d::err(errno)); return true; }
+      *out = do_setattrlist(-1, held, a[isat ? 2 : 1], a[isat ? 3 : 2], a[isat ? 4 : 3], opts);
+      close(held);
       return true;
     }
     case B_shm_open: case B_shm_unlink: {
