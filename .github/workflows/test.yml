@@ -61,6 +61,14 @@ jobs:
           test -d "$NDK"
           echo "ANDROID_NDK=$NDK" >> "$GITHUB_ENV"
           command -v ninja >/dev/null || { sudo apt-get update -q && sudo apt-get install -y -q ninja-build; }
+      # The scripts also run under macOS's /bin/bash, 3.2 (the APK workflow, a developer's Mac),
+      # which does not read everything a newer bash does (a case inside a command substitution).
+      - name: Scripts as bash 3.2 reads them
+        run: |
+          docker run --rm -v "$PWD":/r:ro bash:3.2 bash -c '
+            status=0
+            for f in $(find /r/scripts /r/gpu -name "*.sh"); do bash -n "$f" || status=1; done
+            exit $status'
       - name: ikernel
         run: scripts/build.sh
       - name: Host tests
