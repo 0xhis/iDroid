@@ -4,7 +4,7 @@
 """Compares the records of the ABI tests (tests/abi) from one kernel with the ones kept from
 XNU (scripts/test-abi.sh runs the tests and calls this).
 
-  scripts/abi-compare.py [--kernel NAME] [--deviations FILE] EXPECTED_DIR GOT_DIR TEST...
+  scripts/abi-compare.py [--all] [--kernel NAME] [--deviations FILE] EXPECTED_DIR GOT_DIR TEST...
 
 A record is a line "key: value". A test holds when it recorded the same keys in the same
 order with the same values, up to its last one ("end: reached"). FILE lists the records in
@@ -14,6 +14,8 @@ which the kernel means to differ, a line each:
 
 Such a record has to have exactly that value: a deviation that is not one any more (the
 kernel answers as XNU now, or in a third way) fails as well, so the list cannot go stale.
+With --all the tests named are all there are, and a line of FILE for any other test (one
+removed or renamed since) fails too.
 Exit status 1 when a test does not hold.
 """
 import argparse
@@ -90,6 +92,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--kernel", default="here", help="what ran the tests, for the messages")
     ap.add_argument("--deviations", metavar="FILE")
+    ap.add_argument("--all", action="store_true", help="TEST... are all the tests there are")
     ap.add_argument("expected_dir")
     ap.add_argument("got_dir")
     ap.add_argument("tests", nargs="+")
@@ -105,6 +108,10 @@ def main():
         for line in used:
             print(f"    deviation: {line}")
         failed |= bool(wrong)
+    if args.all:
+        for test in sorted(set(listed) - set(args.tests)):
+            print(f"FAILED  abi {test}\n    {args.deviations} lists deviations of it, but there is no such test")
+            failed = True
     if failed:
         print(f"the records of {args.kernel} are not XNU's (tests/abi/README.md)")
     sys.exit(1 if failed else 0)

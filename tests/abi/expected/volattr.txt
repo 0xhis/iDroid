@@ -33,6 +33,6 @@ packed before bit 12:  0 1 2 3 4 5 6 7 8 9 10 11 23; not told: none
 packed before bit 13:  0 1 2 3 4 5 6 7 8 9 10 11 12 23; not told: none
 packed before bit 15:  0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 23; not told: none
 packed before bit 20:  0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 23 28 29 30; not told: none
-bit 23 after bit 4: 1
-bit 23 before bit 5: 1
+bit 2 before bit 23: 1
+bit 5 before bit 23: 0
 end: reached

@@ -1,16 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// Mach semaphores: the answers of create, wait, signal and destroy.
+// Mach semaphores: the answers of create, wait, signal and destroy, with nobody waiting.
 #include <mach/mach.h>
 #include <mach/semaphore.h>
-#include <pthread.h>
-#include <stdint.h>
 
 #include "abi.h"
-
-static void* waiter(void* arg) {
-  return (void*)(uintptr_t)semaphore_timedwait((semaphore_t)(uintptr_t)arg, (mach_timespec_t){5, 0});
-}
 
 int main(void) {
   mach_port_t self = mach_task_self();
@@ -35,24 +29,9 @@ int main(void) {
   REC("timedwait after signal_all", "kr=%d", semaphore_timedwait(sem, now));
   REC("signal a port that is no semaphore", "kr=%d", semaphore_signal(self));
 
-  // Two waiters, then signal_all: both wake, and no count is left.
-  pthread_t t1, t2;
-  void *r1 = NULL, *r2 = NULL;
-  pthread_create(&t1, NULL, waiter, (void*)(uintptr_t)sem);
-  pthread_create(&t2, NULL, waiter, (void*)(uintptr_t)sem);
-  usleep(300000);
-  REC("signal_all, two waiting", "kr=%d", semaphore_signal_all(sem));
-  pthread_join(t1, &r1);
-  pthread_join(t2, &r2);
-  REC("the two waiters", "kr=%d kr=%d", (int)(uintptr_t)r1, (int)(uintptr_t)r2);
-  REC("timedwait after waking them", "kr=%d", semaphore_timedwait(sem, now));
-
-  // A waiter when the semaphore is destroyed.
-  pthread_create(&t1, NULL, waiter, (void*)(uintptr_t)sem);
-  usleep(300000);
-  REC("destroy, one waiting", "kr=%d", semaphore_destroy(self, sem));
-  pthread_join(t1, &r1);
-  REC("the waiter of a destroyed one", "kr=%d", (int)(uintptr_t)r1);
+  // (What a waiter is woken with, by signal_all and by destroy, is not recorded here: nothing
+  // tells this program that a thread has reached its wait. tests/guest/semshare.c checks it.)
+  REC("destroy", "kr=%d", semaphore_destroy(self, sem));
   REC("signal a destroyed one", "kr=%d", semaphore_signal(sem));
   REC("destroy again", "kr=%d", semaphore_destroy(self, sem));
   ABI_END();

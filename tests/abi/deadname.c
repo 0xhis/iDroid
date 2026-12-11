@@ -62,7 +62,8 @@ int main(void) {
 
   t = target();
   mach_port_t n = receiver();
-  REC("request dead-name", "kr=%d prev null %d", request(t, MACH_NOTIFY_DEAD_NAME, n, &prev), prev == MACH_PORT_NULL);
+  kern_return_t kr = request(t, MACH_NOTIFY_DEAD_NAME, n, &prev);  // before `prev` is read
+  REC("request dead-name", "kr=%d prev null %d", kr, prev == MACH_PORT_NULL);
   die(t);
   refs("dead-name request", t);
   notification("dead-name's notification", n, t);
@@ -94,7 +95,8 @@ int main(void) {
   t = target();
   n = receiver();
   request(t, MACH_NOTIFY_DEAD_NAME, n, &prev);
-  REC("cancel", "kr=%d prev valid %d", request(t, MACH_NOTIFY_DEAD_NAME, MACH_PORT_NULL, &prev), MACH_PORT_VALID(prev));
+  kr = request(t, MACH_NOTIFY_DEAD_NAME, MACH_PORT_NULL, &prev);
+  REC("cancel", "kr=%d prev valid %d", kr, MACH_PORT_VALID(prev));
   die(t);
   refs("cancelled request", t);
   notification("no notification of it", n, t);
@@ -110,7 +112,7 @@ int main(void) {
     n = receiver();
     die(t);
     prev = MACH_PORT_NULL;
-    kern_return_t kr = mach_port_request_notification(self, t, asks[i].id, (mach_port_mscount_t)asks[i].sync, n,
+    kr = mach_port_request_notification(self, t, asks[i].id, (mach_port_mscount_t)asks[i].sync, n,
                                                       MACH_MSG_TYPE_MAKE_SEND_ONCE, &prev);
     snprintf(key, sizeof key, "on a dead name, %s", asks[i].what);
     REC(key, "kr=%d prev null %d", kr, prev == MACH_PORT_NULL);

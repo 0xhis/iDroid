@@ -69,6 +69,15 @@ static int before(int x, int y) {
   return -1;
 }
 
+// Whether `steady`, a fixed attribute whose value stays, is packed before `other`, a fixed
+// one whose value may change at any time: 1, 0, or -1 when its bytes are at both places.
+static int steady_first(int steady, int other) {
+  if (ask((1u << steady) | (1u << other)) < 0) return -1;
+  int first = memcmp(g_buf + 4, g_alone[steady], (size_t)g_size[steady]) == 0;
+  int second = memcmp(g_buf + 4 + g_size[other], g_alone[steady], (size_t)g_size[steady]) == 0;
+  return first == second ? -1 : first;
+}
+
 int main(void) {
   // Each attribute alone: whether the call knows it, and its fixed part's size.
   char key[64];
@@ -106,11 +115,13 @@ int main(void) {
     snprintf(key, sizeof key, "packed before bit %d", n);
     REC(key, "%s; not told:%s", first, untold[0] ? untold : " none");
   }
-  // Two fixed ones can be told apart only where their values differ, which the sizes of a
-  // volume do everywhere: the one that is out of its bit's place among them. (The others
-  // between two names are not recorded: equal values, zeroes mostly, say nothing.)
-  REC("bit 23 after bit 4", "%d", before(4, 23));
-  REC("bit 23 before bit 5", "%d", before(23, 5));
+  // Two fixed ones can be told apart only by their values. The one out of its bit's place
+  // among the first, the space used (23), is placed by two that do not change while this
+  // runs, the volume's size (2) and its allocation unit (5): only their bytes are looked
+  // for, so neither the space used nor what is written to the disk meanwhile matters. (The
+  // others between two names are not recorded: equal values, zeroes mostly, say nothing.)
+  REC("bit 2 before bit 23", "%d", steady_first(2, 23));
+  REC("bit 5 before bit 23", "%d", steady_first(5, 23));
   ABI_END();
   return 0;
 }

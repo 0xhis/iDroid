@@ -15,7 +15,9 @@ cd "$(dirname "$0")/.."
 mode=ikernel
 case "$1" in xnu|record) mode=$1; shift ;; esac
 TESTS="$*"
+ALL=
 if [ -z "$TESTS" ]; then
+  ALL=--all  # every test there is: a deviation of none of them is one left behind
   for src in tests/abi/*.c; do TESTS="$TESTS $(basename "${src%.c}")"; done
 fi
 # A test's records: its lines that begin with "@ ", without that.
@@ -28,9 +30,18 @@ if [ "$mode" != ikernel ]; then
   mkdir -p $out
   for t in $TESTS; do
     [ -x "build/abi/xnu/$t" ] || { echo "no build/abi/xnu/$t (scripts/build-guest.sh)" >&2; exit 1; }
-    "build/abi/xnu/$t" 2>&1 | records > "$out/$t.txt"
     if [ "$mode" = record ]; then
-      if [ "$(tail -1 "$out/$t.txt")" = "end: reached" ]; then echo "recorded  $t"; else echo "CUT SHORT $t"; exit 1; fi
+      # The kept record is replaced only by a whole one: a test that ends early leaves it.
+      "build/abi/xnu/$t" > "$out/$t.txt.new" 2>&1; status=$?
+      records < "$out/$t.txt.new" > "$out/$t.txt.records"
+      rm -f "$out/$t.txt.new"
+      if [ $status = 0 ] && [ "$(tail -1 "$out/$t.txt.records")" = "end: reached" ]; then
+        mv "$out/$t.txt.records" "$out/$t.txt"; echo "recorded  $t"
+      else
+        rm -f "$out/$t.txt.records"; echo "CUT SHORT $t (exit $status): tests/abi/expected/$t.txt is left as it was"; exit 1
+      fi
+    else
+      "build/abi/xnu/$t" 2>&1 | records > "$out/$t.txt"
     fi
   done
   [ "$mode" = record ] && exit 0
@@ -42,4 +53,4 @@ mkdir -p $out
 for t in $TESTS; do
   scripts/run.sh "/usr/local/bin/abi-$t" 2>&1 | records > "$out/$t.txt"
 done
-exec scripts/abi-compare.py --kernel ikernel --deviations tests/abi/deviations.txt tests/abi/expected $out $TESTS
+exec scripts/abi-compare.py $ALL --kernel ikernel --deviations tests/abi/deviations.txt tests/abi/expected $out $TESTS

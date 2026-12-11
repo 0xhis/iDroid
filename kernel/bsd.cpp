@@ -1194,7 +1194,6 @@ Sys bsd(Ctx& c, int n, const uint64_t* a) {
       uint64_t lo = vm::round_down(a[0]), hi = vm::round_up(a[0] + a[1]);
       uint64_t pages = hi > lo ? (hi - lo) / vm::kPage : 0;
       if (pages && !vm::range_in_guest(a[2], pages)) return Sys::fail(d::EFAULT_);
-      bool known = pages && vm::range_in_guest(lo, hi - lo);
       long host_page = sysconf(_SC_PAGESIZE);
       uint64_t per = vm::kPage / static_cast<uint64_t>(host_page);  // host pages in a guest page
       for (uint64_t i = 0; i < pages; ++i) {
@@ -1202,10 +1201,12 @@ Sys bsd(Ctx& c, int n, const uint64_t* a) {
         bool in = false, mapped = false;
         // The allocator says whether the guest has anything there (the host has the whole of
         // the guest's address space reserved, so it knows no hole).
-        if (known && per <= sizeof hv && !vm::is_free(lo + i * vm::kPage, vm::kPage)) {
+        // Each page by itself: a range may begin inside the guest's space and end past it.
+        uint64_t page = lo + i * vm::kPage;
+        if (per <= sizeof hv && vm::range_in_guest(page, vm::kPage) && !vm::is_free(page, vm::kPage)) {
           // The host refuses a range with a hole in it: one of its pages at a time.
           for (uint64_t k = 0; k < per; ++k) {
-            void* at = reinterpret_cast<void*>(lo + i * vm::kPage + k * static_cast<uint64_t>(host_page));
+            void* at = reinterpret_cast<void*>(page + k * static_cast<uint64_t>(host_page));
             if (::mincore(at, static_cast<size_t>(host_page), hv + k) == 0) {
               mapped = true;
               in |= hv[k] & 1;
