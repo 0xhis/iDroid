@@ -76,14 +76,26 @@ a path from a file's descriptor: r=-1 errno=20
 a path from a closed descriptor: r=-1 errno=9
 a path from the root, with a file's descriptor: r=0 errno=0
 the file after those: access 1700000100.123456789 modification 1700000900.000000005
+a file with a slash after it: r=-1 errno=20
+a directory with a slash after it: r=0 errno=0
+a link to a directory with a slash after it, itself: r=0 errno=0
+the directory after those: modification 1700000960.000000005
+the file after the slashes: access 1700000100.123456789 modification 1700000900.000000005
+a time and no ACL: r=0 errno=0
+after a time and no ACL: access 1700000100.123456789 modification 1700000970.000000000
+a time and an ACL without its magic: r=-1 errno=22
+after a time and an ACL without its magic: access 1700000100.123456789 modification 1700000970.000000000
+fsetattrlist of a link's descriptor: r=0 errno=0
+the link after its descriptor: modification 1700000990.000000005
+the file after the link's descriptor: access 1700000100.123456789 modification 1700000970.000000000
 the link itself: r=0 errno=0
 the link after its own time: modification 1700001100.000000005
-the file after the link's own time: access 1700000100.123456789 modification 1700000900.000000005
+the file after the link's own time: access 1700000100.123456789 modification 1700000970.000000000
 no link anywhere, and none: r=0 errno=0
 no link anywhere, a link on the way: r=-1 errno=62
 no link anywhere, a link at the end: r=0 errno=0
 the link after no link anywhere: modification 1700001200.000000005
-the file after no link anywhere: access 1700000100.123456789 modification 1700000900.000000005
+the file after no link anywhere: access 1700000100.123456789 modification 1700000970.000000000
 beneath, and below: r=0 errno=0
 beneath, up and down inside: r=0 errno=0
 beneath, through a link inside: r=0 errno=0

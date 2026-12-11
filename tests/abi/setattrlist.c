@@ -13,7 +13,9 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+#include <stddef.h>
 #include <sys/attr.h>
+#include <sys/kauth.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -270,6 +272,47 @@ int main(void) {
   r = setattrlistat(fd, long_name, &al, &one, sizeof one, 0);
   REC("a path from the root, with a file's descriptor", "r=%d errno=%d", r, r ? errno : 0);
   times("the file after those", "file", 0);
+
+  // A path that ends in a slash is a directory's, and a link there is followed.
+  one.tv_sec = 1700000950;
+  set_at("a file with a slash after it", "file/", ATTR_CMN_MODTIME, &one, sizeof one, 0);
+  set_at("a directory with a slash after it", "sub/", ATTR_CMN_MODTIME, &one, sizeof one, 0);
+  one.tv_sec = 1700000960;
+  set_at("a link to a directory with a slash after it, itself", "sublink/", ATTR_CMN_MODTIME, &one, sizeof one,
+         FSOPT_NOFOLLOW);
+  if (fstatat(g_dir, "sub", &after, 0) != 0) REC("the directory after those", "errno=%d", errno);
+  else REC("the directory after those", "modification %lld.%09ld", (long long)after.st_mtimespec.tv_sec, after.st_mtimespec.tv_nsec);
+  times("the file after the slashes", "file", 0);
+
+  // An ACL comes as a reference to a kauth_filesec, which has to be whole: here one that
+  // says there is no ACL, then the same without its magic.
+  struct {
+    struct timespec modification;
+    attrreference_t ref;
+    struct kauth_filesec sec;
+  } __attribute__((packed)) acl;
+  memset(&acl, 0, sizeof acl);
+  acl.modification.tv_sec = 1700000970;
+  acl.ref.attr_dataoffset = sizeof acl.ref;
+  acl.ref.attr_length = offsetof(struct kauth_filesec, fsec_acl);
+  acl.sec.fsec_magic = KAUTH_FILESEC_MAGIC;
+  acl.sec.fsec_acl.acl_entrycount = KAUTH_FILESEC_NOACL;
+  set_at("a time and no ACL", "file", ATTR_CMN_MODTIME | ATTR_CMN_EXTENDED_SECURITY, &acl, sizeof acl, 0);
+  times("after a time and no ACL", "file", 0);
+  acl.modification.tv_sec = 1700000980;
+  acl.sec.fsec_magic = 0;
+  set_at("a time and an ACL without its magic", "file", ATTR_CMN_MODTIME | ATTR_CMN_EXTENDED_SECURITY, &acl, sizeof acl, 0);
+  times("after a time and an ACL without its magic", "file", 0);
+
+  // A link's own descriptor.
+  int link_fd = openat(g_dir, "link", O_SYMLINK);
+  one.tv_sec = 1700000990;
+  errno = 0;
+  r = fsetattrlist(link_fd, &al, &one, sizeof one, 0);
+  REC("fsetattrlist of a link's descriptor", "r=%d errno=%d", r, r ? errno : 0);
+  link_time("the link after its descriptor");
+  times("the file after the link's descriptor", "file", 0);
+  close(link_fd);
 
   // The lookup's options.
   one.tv_sec = 1700001100;

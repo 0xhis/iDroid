@@ -65,6 +65,12 @@ static void as_another_user(void) {
   CHECK(set_at("mine", ATTR_CMN_GRPID, &word, 4, 0) == EPERM);
   word = 0600;
   CHECK(set_at("mine", ATTR_CMN_ACCESSMASK, &word, 4, 0) == 0);
+  // Set-group-id only for a group it is in ("theirs" is its own, in the superuser's group).
+  word = 02644;
+  CHECK(set_at("mine", ATTR_CMN_ACCESSMASK, &word, 4, 0) == 0);
+  CHECK(set_at("theirs", ATTR_CMN_ACCESSMASK, &word, 4, 0) == EPERM);
+  word = 04644;
+  CHECK(set_at("theirs", ATTR_CMN_ACCESSMASK, &word, 4, 0) == 0);
 }
 
 int main(void) {
@@ -115,6 +121,17 @@ int main(void) {
   CHECK(set_at("roots", ATTR_CMN_OWNERID | ATTR_CMN_GRPID | ATTR_CMN_ACCESSMASK, &own, sizeof own, 0) == 0);
   CHECK(fstat(fd, &st) == 0);
   CHECK(st.st_uid == 0 && st.st_gid == 0 && (st.st_mode & 07777) == 0644);
+  // A new owner takes the set-id bits away, unless the call gives the mode as well.
+  CHECK(fchmod(fd, 06755) == 0);
+  word = 33;
+  CHECK(set_at("roots", ATTR_CMN_OWNERID, &word, 4, 0) == 0);
+  CHECK(fstat(fd, &st) == 0 && st.st_uid == 33 && (st.st_mode & 07777) == 0755);
+  own.uid = own.gid = 0;
+  own.mode = 06755;
+  CHECK(set_at("roots", ATTR_CMN_OWNERID | ATTR_CMN_GRPID | ATTR_CMN_ACCESSMASK, &own, sizeof own, 0) == 0);
+  CHECK(fstat(fd, &st) == 0 && st.st_uid == 0 && (st.st_mode & 07777) == 06755);
+  CHECK(fchmod(fd, 0644) == 0);
+  word = 35;
   // A link's owner is not kept, and giving it one is not an error.
   CHECK(set_at("link", ATTR_CMN_OWNERID, &word, 4, FSOPT_NOFOLLOW) == 0);
   CHECK(fstat(fd, &st) == 0 && st.st_uid == 0);
@@ -126,6 +143,9 @@ int main(void) {
   CHECK(set_at("roots", ATTR_CMN_FLAGS, &word, 4, 0) == 0);
   close(fd);
 
+  fd = openat(g_dir, "theirs", O_CREAT | O_RDWR, 0644);
+  CHECK(fd >= 0 && fchown(fd, 501, 0) == 0);
+  close(fd);
   fd = openat(g_dir, "writable", O_CREAT | O_RDWR, 0666);
   CHECK(fd >= 0 && fchmod(fd, 0666) == 0);
   close(fd);
@@ -141,6 +161,7 @@ int main(void) {
   CHECK(WIFEXITED(status) && WEXITSTATUS(status) == 0);
 
   unlinkat(g_dir, "mine", 0);
+  unlinkat(g_dir, "theirs", 0);
   unlinkat(g_dir, "writable", 0);
   unlinkat(g_dir, "link", 0);
   unlinkat(g_dir, "roots", 0);
