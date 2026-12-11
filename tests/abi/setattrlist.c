@@ -212,11 +212,13 @@ int main(void) {
   utimensat(g_dir, "file", two, 0);
   struct timespec odd = {1700001000, 1000000000};
   set_at("a second of nanoseconds", "file", ATTR_CMN_MODTIME, &odd, sizeof odd, 0);
+  times("after a second of nanoseconds", "file", 0);
   odd.tv_nsec = -1;
   set_at("nanoseconds below zero", "file", ATTR_CMN_MODTIME, &odd, sizeof odd, 0);
+  times("after nanoseconds below zero", "file", 0);
   odd.tv_nsec = 0x3fffffff;
   set_at("0x3fffffff nanoseconds", "file", ATTR_CMN_MODTIME, &odd, sizeof odd, 0);
-  times("after those", "file", 0);
+  times("after 0x3fffffff nanoseconds", "file", 0);
 
   // Who may set what: the owner of a file, who is not the superuser.
   utimensat(g_dir, "file", two, 0);
@@ -256,8 +258,10 @@ int main(void) {
 #ifdef FSOPT_NOFOLLOW_ANY
   set_at("no link anywhere, and none", "sub/inner", ATTR_CMN_MODTIME, &one, sizeof one, FSOPT_NOFOLLOW_ANY);
   set_at("no link anywhere, a link on the way", "sublink/inner", ATTR_CMN_MODTIME, &one, sizeof one, FSOPT_NOFOLLOW_ANY);
+  one.tv_sec = 1700001200;
   set_at("no link anywhere, a link at the end", "link", ATTR_CMN_MODTIME, &one, sizeof one, FSOPT_NOFOLLOW_ANY);
   link_time("the link after no link anywhere");
+  times("the file after no link anywhere", "file", 0);
 #endif
 #ifdef FSOPT_RESOLVE_BENEATH
   char up[PATH_MAX];

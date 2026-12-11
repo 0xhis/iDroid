@@ -44,7 +44,7 @@ static void as_another_user(void) {
   CHECK(utimensat(g_dir, "roots", NULL, 0) == -1 && errno == EACCES);
   CHECK(utimensat(g_dir, "writable", ts, 0) == -1 && errno == EACCES);
   CHECK(utimensat(g_dir, "writable", NULL, 0) == 0);
-  CHECK(set_at("writable", ATTR_CMN_ACCESSMASK, &word, 4, 0) == EPERM);
+  CHECK(set_at("writable", ATTR_CMN_ACCESSMASK, &word, 4, 0) == EACCES);
   word = UF_HIDDEN;
   CHECK(set_at("writable", ATTR_CMN_FLAGS, &word, 4, 0) == EPERM);
   word = 501;

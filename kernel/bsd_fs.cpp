@@ -146,7 +146,8 @@ int copy_in_path(uint64_t p, char* out) {
 }
 
 // What a lookup can be told to refuse, checked one component of the caller's path at a
-// time: with `no_links` a symbolic link anywhere in it (FSOPT_NOFOLLOW_ANY: ELOOP), with
+// time: with `no_links` a symbolic link on the way to its end (FSOPT_NOFOLLOW_ANY: ELOOP;
+// one at the end is the file itself, as XNU has it: tests/abi/setattrlist.c), with
 // `beneath` a path that leaves the directory it starts from, by being absolute, by ".."
 // or through a link (FSOPT_RESOLVE_BENEATH: ENOTCAPABLE). A link's own target is taken as
 // a whole here: one that leaves the directory and comes back is not seen.
@@ -170,9 +171,9 @@ int restricted_lookup(int64_t dirfd, const char* g, bool no_links, bool beneath,
     if (int e = path::resolve(prefix, false, host, guest, base)) return e;
     struct stat st;
     bool link = lstat(host, &st) == 0 && S_ISLNK(st.st_mode);
-    if (link && no_links) return d::ELOOP_;
-    if (!beneath) continue;
     bool last = strspn(g + i, "/") == n - i;
+    if (link && no_links && !last) return d::ELOOP_;  // one at the end is not followed, and is taken
+    if (!beneath) continue;
     if (link && (!last || follow_last)) {
       if (int e = path::resolve(prefix, true, host, guest, base)) return e;
     }
@@ -573,21 +574,22 @@ Sys do_setattrlist(const char* host_path, uint64_t alist, uint64_t buf, uint64_t
     const uint8_t* p = data + off;
     off += sz;
     auto read_time = [&](struct timespec& out) {
-      // Linux gives two values of tv_nsec a meaning of their own (UTIME_NOW, UTIME_OMIT)
-      // and refuses the others out of range; none is passed on.
+      // Nanoseconds out of range are not refused: XNU carries them into the seconds
+      // (tests/abi/setattrlist.c). Linux would refuse them, and gives two of them a
+      // meaning of its own (UTIME_NOW, UTIME_OMIT), so they are carried here.
       int64_t v[2];
       memcpy(v, p, 16);
-      if (v[1] < 0 || v[1] >= 1000000000) return false;
-      out = {static_cast<time_t>(v[0]), static_cast<long>(v[1])};
-      return true;
+      int64_t carry = v[1] / 1000000000, nsec = v[1] % 1000000000;
+      if (nsec < 0) { nsec += 1000000000; --carry; }
+      out = {static_cast<time_t>(v[0] + carry), static_cast<long>(nsec)};
     };
     switch (1u << b) {
       case 0x400:  // ATTR_CMN_MODTIME
-        if (!read_time(ts[1])) return Sys::fail(d::EINVAL_);
+        read_time(ts[1]);
         has_times = true;
         break;
       case 0x1000:  // ATTR_CMN_ACCTIME
-        if (!read_time(ts[0])) return Sys::fail(d::EINVAL_);
+        read_time(ts[0]);
         has_times = true;
         break;
       case 0x200: case 0x800: case 0x2000: case 0x10000000:  // CRTIME, CHGTIME, BKUPTIME, ADDEDTIME
@@ -622,7 +624,7 @@ Sys do_setattrlist(const char* host_path, uint64_t alist, uint64_t buf, uint64_t
     return Sys::fail(d::EACCES_);
   new_mode &= 07777u;
   if (has_mode && new_mode == (st.st_mode & 07777u)) has_mode = false;
-  if (has_mode && !owner) return Sys::fail(d::EPERM_);
+  if (has_mode && !owner) return Sys::fail(d::EACCES_);  // not EPERM: tests/abi/setattrlist.c
   if (has_flags) {
     uint32_t old_flags = d::get_guest_flags(host_path, fd, follow);
     if (new_flags == old_flags) has_flags = false;
