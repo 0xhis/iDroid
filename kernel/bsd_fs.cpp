@@ -145,43 +145,6 @@ int copy_in_path(uint64_t p, char* out) {
   return d::ENAMETOOLONG_;
 }
 
-// What a lookup can be told to refuse, checked one component of the caller's path at a
-// time: with `no_links` a symbolic link on the way to its end (FSOPT_NOFOLLOW_ANY: ELOOP;
-// one at the end is the file itself, as XNU has it: tests/abi/setattrlist.c), with
-// `beneath` a path that leaves the directory it starts from, by being absolute, by ".."
-// or through a link (FSOPT_RESOLVE_BENEATH: ENOTCAPABLE). A link's own target is taken as
-// a whole here: one that leaves the directory and comes back is not seen.
-int restricted_lookup(int64_t dirfd, const char* g, bool no_links, bool beneath, bool follow_last) {
-  char base[path::kMax], prefix[kDarwinPathMax], host[path::kMax], guest[path::kMax];
-  if (g[0] != '/' && static_cast<int32_t>(dirfd) != d::AT_FDCWD_) {
-    if (int e = fd_guest_path(static_cast<int>(dirfd), base)) return e;
-  } else {
-    if (beneath && g[0] == '/') return d::ENOTCAPABLE_;
-    snprintf(base, sizeof base, "%s", path::cwd());
-  }
-  size_t bl = strlen(base);
-  if (bl == 1) bl = 0;  // "/": every path is below it
-  size_t n = strnlen(g, kDarwinPathMax - 1);
-  for (size_t i = 0; i < n;) {
-    while (i < n && g[i] == '/') ++i;
-    if (i == n) break;
-    while (i < n && g[i] != '/') ++i;
-    memcpy(prefix, g, i);
-    prefix[i] = 0;
-    if (int e = path::resolve(prefix, false, host, guest, base)) return e;
-    struct stat st;
-    bool link = lstat(host, &st) == 0 && S_ISLNK(st.st_mode);
-    bool last = strspn(g + i, "/") == n - i;
-    if (link && no_links && !last) return d::ELOOP_;  // one at the end is not followed, and is taken
-    if (!beneath) continue;
-    if (link && (!last || follow_last)) {
-      if (int e = path::resolve(prefix, true, host, guest, base)) return e;
-    }
-    if (strncmp(guest, base, bl) != 0 || (guest[bl] && guest[bl] != '/')) return d::ENOTCAPABLE_;
-  }
-  return 0;
-}
-
 // ---- getattrlist ------------------------------------------------------------------------
 
 struct AttrOut {
@@ -524,6 +487,12 @@ constexpr uint32_t kCmnSet = 0x51C7FF00u, kCmnVolSet = 0x00006700u, kVolSet = 0x
 constexpr uint64_t kAttrMaxBuffer = 8192;
 constexpr uint64_t kFsoptNoFollow = 0x1, kFsoptUtimesNull = 0x400, kFsoptNoFollowAny = 0x800,
                    kFsoptResolveBeneath = 0x1000;
+// The two restrictions a lookup can carry (no symbolic link on the way, nothing outside the
+// starting directory) are not ones ikernel can keep: a path is resolved to a host path
+// here (path::resolve) and the host then looks that up again for each operation, so what
+// was checked is not held until the file is changed. A call that asks for one is refused
+// before anything is looked at, not answered as if the restriction held.
+constexpr uint64_t kFsoptRestrictedLookup = kFsoptNoFollowAny | kFsoptResolveBeneath;
 
 // Whether the caller may write the file, by the guest's owner and mode of it (the host's
 // say nothing: every guest user is the one host user).
@@ -545,7 +514,7 @@ bool guest_may_write(const struct stat& st, const proc::Cred& cr) {
 Sys do_setattrlist(const char* host_path, uint64_t alist, uint64_t buf, uint64_t size, uint64_t options,
                    int fd = -1) {
   if (fd >= 0) host_path = nullptr;
-  const bool follow = !(options & (kFsoptNoFollow | kFsoptNoFollowAny));
+  const bool follow = !(options & kFsoptNoFollow);
   struct stat st;
   int r = fd >= 0 ? fstat(fd, &st) : follow ? stat(host_path, &st) : lstat(host_path, &st);
   if (r != 0) return Sys::fail(d::err(errno));
@@ -976,12 +945,14 @@ bool fs_call(Ctx& c, int n, const uint64_t* a, Sys* out) {
       bool isat = n == B_setattrlistat;
       int64_t dirfd = isat ? static_cast<int64_t>(a[0]) : d::AT_FDCWD_;
       uint64_t opts = isat ? a[5] : a[4];
-      bool follow = !(opts & (kFsoptNoFollow | kFsoptNoFollowAny));
+      if (opts & kFsoptRestrictedLookup) {
+        ILOG(kMissing, "%s: lookup options %#llx are not kept", bsd_name(n),
+             static_cast<unsigned long long>(opts & kFsoptRestrictedLookup));
+        *out = Sys::fail(d::ENOTSUP_);
+        return true;
+      }
       char name[kDarwinPathMax];
-      if ((e = copy_in_path(a[isat ? 1 : 0], name)) ||
-          ((opts & (kFsoptNoFollowAny | kFsoptResolveBeneath)) &&
-           (e = restricted_lookup(dirfd, name, (opts & kFsoptNoFollowAny) != 0, (opts & kFsoptResolveBeneath) != 0, follow))) ||
-          (e = at_path(dirfd, name, follow, hp))) {
+      if ((e = copy_in_path(a[isat ? 1 : 0], name)) || (e = at_path(dirfd, name, !(opts & kFsoptNoFollow), hp))) {
         *out = Sys::fail(e);
         return true;
       }
