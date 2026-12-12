@@ -253,6 +253,7 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
     /** A new boot: the failure the last one ended with goes. */
     void clearFailure() {
         layerFramesAtBoot = DisplayLink.frames();
+        requestedHz = 0;  // the last boot's rate goes with it: the new guest reports its own
         failed = false;
         status = "";
         statusDetail = "";
@@ -804,8 +805,8 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
      */
     @Override
     public void onRefreshRate(int hz) {
-        // Heard again at each panel power change: never back below the most the
-        // guest has reported this session.
+        // Heard again at each panel power change: never back below the most this
+        // guest has reported (clearFailure resets it between boots).
         if (hz > requestedHz) requestedHz = hz;
         applyRateNow();
     }
